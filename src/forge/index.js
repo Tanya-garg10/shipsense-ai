@@ -1,7 +1,7 @@
 // Forge backend entry point (bundled by Forge, not by Vite). Resolver keys follow docs/INTEGRATION_CONTRACT.md.
 // Implemented: ping, Jira, Confluence decisions, Bitbucket pull requests, lineage relationships, evidence, settings.
 import Resolver from '@forge/resolver';
-import api, { route } from '@forge/api';
+import api, { route, fetch } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
 import { createJiraService } from './jira';
 import { createConfluenceService } from './confluence';
@@ -10,6 +10,7 @@ import { createDecisionService } from './decisionService';
 import { createSettingsService, currentUserIsJiraAdmin } from './settingsService';
 import { createReviewService } from './reviewService';
 import { createConnectionService } from './connectionService';
+import { createLlmService } from './llmService';
 
 const resolver = new Resolver();
 
@@ -65,6 +66,11 @@ resolver.define('shipsense.getConnectionStatus', () =>
   }).getStatus(),
 );
 resolver.define('shipsense.connectBitbucket', () => bitbucket().connect());
+
+// Optional AI explanations. The key is an encrypted Forge variable and never leaves the backend.
+const llm = () => createLlmService({ fetch, env: process.env });
+resolver.define('shipsense.getLlmStatus', () => llm().status());
+resolver.define('shipsense.explainFinding', ({ payload }) => llm().explain(payload?.payload));
 
 // Human review of findings.
 resolver.define('shipsense.getReviews', ({ payload, context }) => withProjectAccess(context, payload?.projectId, (r) => r.list(payload.projectId)));

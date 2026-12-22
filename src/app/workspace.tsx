@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { DriftFinding, EngineeringDecision, Evidence, FindingReview, ImpactReport, ProjectContext, ProjectSnapshot, ReviewStatus } from '../types/schemas';
 import { findingFingerprint } from '../utils/review';
 import { getProvider, loadSnapshot, type AtlassianDataProvider } from '../services/dataProvider';
-import { fetchLlmStatus, type LlmStatus } from '../services/llmService';
+import { fetchLlmStatus, requestLlmExplanation, type LlmStatus } from '../services/llmService';
+import type { ExplanationPayload } from '../intelligence/explanation-engine';
 import { runDriftDetection, type DriftAnalysis } from '../intelligence/drift-engine';
 import { runImpactReplay } from '../intelligence/impact-engine';
 import { activeDecisions, activeVersion, latestDecisions, pendingVersion, versionsByDecision } from '../intelligence/graph-utils';
@@ -51,6 +52,8 @@ export interface Workspace {
   reviewError: string | null;
   saveReview: (finding: DriftFinding, status: ReviewStatus, note: string) => Promise<void>;
   llm: LlmStatus;
+  /** Asks the AI service for an explanation. Output is untrusted; callers must validate it. */
+  requestExplanation: (payload: ExplanationPayload) => Promise<unknown>;
   reload: () => void;
 }
 
@@ -118,11 +121,13 @@ export function WorkspaceProvider({ provider, initialProjectId, children }: { pr
 
   useEffect(() => {
     let live = true;
-    fetchLlmStatus().then((s) => live && setLlm(s));
+    // The provider (Forge backend) answers for itself; otherwise ask the standalone FastAPI service.
+    const status = prov.loadLlmStatus ? prov.loadLlmStatus().catch(() => ({ available: false, provider: null, model: null })) : fetchLlmStatus();
+    status.then((s) => live && setLlm(s));
     return () => {
       live = false;
     };
-  }, []);
+  }, [prov]);
 
   const evaluatedDecisions = useMemo(
     () => (snapshot ? (evaluateAgainst === 'latest' ? latestDecisions(snapshot.decisions) : activeDecisions(snapshot.decisions)) : []),
@@ -211,6 +216,7 @@ export function WorkspaceProvider({ provider, initialProjectId, children }: { pr
     reviewError,
     saveReview,
     llm,
+    requestExplanation: (payload) => (prov.requestExplanation ? prov.requestExplanation(payload) : requestLlmExplanation(payload)),
     reload: () => setReloadKey((k) => k + 1),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

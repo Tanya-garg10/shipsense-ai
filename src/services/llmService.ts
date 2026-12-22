@@ -1,4 +1,5 @@
 import type { ExplanationPayload } from '../intelligence/explanation-engine';
+import type { LlmStatus } from '../types/schemas';
 
 /**
  * Talks to the FastAPI backend. The Groq-compatible API key lives only in the backend
@@ -7,11 +8,7 @@ import type { ExplanationPayload } from '../intelligence/explanation-engine';
  */
 const base = () => ((import.meta as any).env?.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
-export interface LlmStatus {
-  available: boolean;
-  provider: string | null;
-  model: string | null;
-}
+export type { LlmStatus };
 
 export async function fetchLlmStatus(fetchImpl: typeof fetch = fetch): Promise<LlmStatus> {
   try {

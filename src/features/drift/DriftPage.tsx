@@ -4,7 +4,6 @@ import { Sparkles } from 'lucide-react';
 import { useWorkspace } from '../../app/workspace';
 import { Badge, Card, CardHeader, ClassBadge, Confidence, EmptyState, EvidenceCard, PageHeader, SearchInput, Select, VerificationBadge } from '../../components/ui';
 import { buildExplanationPayload, buildFallbackExplanation, explainFinding, type ExplanationResult } from '../../intelligence/explanation-engine';
-import { requestLlmExplanation } from '../../services/llmService';
 import type { DriftClassification, DriftFinding, ReviewStatus } from '../../types/schemas';
 import { reviewLabel, reviewStateFor } from '../../utils/review';
 
@@ -80,7 +79,7 @@ export function FindingDetail({ finding }: { finding: DriftFinding }) {
   const shown = result?.explanation ?? buildFallbackExplanation(payload);
   const run = async () => {
     setBusy(true);
-    const r = await explainFinding(payload, requestLlmExplanation);
+    const r = await explainFinding(payload, ws.requestExplanation);
     setResult(r);
     ws.logActivity(`Explanation for ${finding.affected_item_id}: ${r.source === 'llm' ? 'AI, validated against supplied evidence' : 'rule-based'}`);
     setBusy(false);
@@ -95,7 +94,7 @@ export function FindingDetail({ finding }: { finding: DriftFinding }) {
             <h3 className="text-xs font-semibold text-ink-muted">Explanation</h3>
             <div className="flex items-center gap-2">
               <Badge tone={result?.source === 'llm' ? 'indigo' : 'slate'}>{result?.source === 'llm' ? 'AI, grounded in supplied evidence' : 'Rule-based'}</Badge>
-              <button onClick={run} disabled={!ws.llm.available || busy} title={ws.llm.available ? 'Ask the configured AI model to explain this finding using only the evidence below' : 'No AI provider is configured on the backend. Set GROQ_API_KEY to enable it.'} className="flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-40">
+              <button onClick={run} disabled={!ws.llm.available || busy} title={ws.llm.available ? 'Ask the configured AI model to explain this finding using only the evidence below' : `No AI provider is configured on the backend. Set ${ws.provider.loadLlmStatus ? 'the LLM_API_KEY Forge variable' : 'GROQ_API_KEY'} to enable it.`} className="flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-40">
                 <Sparkles size={12} aria-hidden /> {busy ? 'Generating' : 'Generate AI explanation'}
               </button>
             </div>

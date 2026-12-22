@@ -11,6 +11,7 @@ import {
   EvidenceSchema,
   FindingReviewSchema,
   IntegrationSettingsSchema,
+  LlmStatusSchema,
   GraphRelationshipSchema,
   JiraIssueSchema,
   ProjectContextSchema,
@@ -22,6 +23,7 @@ import {
   type Evidence,
   type FindingReview,
   type IntegrationSettings,
+  type LlmStatus,
   type ReviewStatus,
   type GraphRelationship,
   type JiraIssue,
@@ -30,6 +32,7 @@ import {
   type PullRequest,
 } from '../types/schemas';
 import { atlasSnapshot, phoenixSnapshot } from '../data/mock/phoenix';
+import type { ExplanationPayload } from '../intelligence/explanation-engine';
 
 export interface AtlassianDataProvider {
   readonly id: 'mock' | 'forge';
@@ -54,6 +57,12 @@ export interface AtlassianDataProvider {
   saveSettings?(settings: IntegrationSettings): Promise<IntegrationSettings>;
   /** Starts the Bitbucket OAuth consent flow for the signed-in user. */
   connectBitbucket?(): Promise<void>;
+  /**
+   * Optional AI explanations served by this provider (the Forge backend). When absent the app falls back to
+   * the standalone FastAPI service (local development). Output is untrusted until the explanation engine validates it.
+   */
+  loadLlmStatus?(): Promise<LlmStatus>;
+  requestExplanation?(payload: ExplanationPayload): Promise<unknown>;
   /** Human-readable notes about data that was skipped or could not be read (diagnostics). */
   loadWarnings?(projectId: string): Promise<string[]>;
 }
@@ -149,6 +158,8 @@ export function createForgeProvider(invoke: ForgeInvoke): AtlassianDataProvider 
     loadSettings: () => call('shipsense.getSettings', IntegrationSettingsSchema),
     saveSettings: (settings) => call('shipsense.saveSettings', IntegrationSettingsSchema, { ...settings }),
     connectBitbucket: async () => void (await invoke('shipsense.connectBitbucket')),
+    loadLlmStatus: () => call('shipsense.getLlmStatus', LlmStatusSchema),
+    requestExplanation: (payload) => invoke('shipsense.explainFinding', { payload: payload as unknown as Record<string, unknown> }),
     loadWarnings: (projectId) => call('shipsense.getProjectWarnings', z.array(z.string()), { projectId }),
     reviewStorage: 'forge',
     loadReviews: (projectId) => call('shipsense.getReviews', z.array(FindingReviewSchema), { projectId }),

@@ -61,6 +61,8 @@ The frontend only needs read access to the data above. Confluence page content a
 | `shipsense.connectBitbucket` | none | Starts the Bitbucket OAuth consent for the signed-in user |
 | `shipsense.getProjectWarnings` | `{projectId}` | `string[]`: links or pages that were skipped or unreadable |
 | `shipsense.getDecisionWarnings` | none | `string[]`: decision pages that were skipped or only partly understood |
+| `shipsense.getLlmStatus` | none | `LlmStatus` `{available, provider, model}`. Never includes the key. |
+| `shipsense.explainFinding` | `{payload: ExplanationPayload}` | A validated explanation (all fields present, evidence ids a subset of those supplied). Raw model text is never returned. |
 | `shipsense.ping` | none | Connectivity check, no Atlassian data |
 
 `shipsense.getPullRequests` returns pull requests with `pr_id` of the form `PR-<repo>-<number>`. Bitbucket problems (not connected, not configured, denied) never fail the project load: pull requests are reported as unavailable with a warning.

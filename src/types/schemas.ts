@@ -133,6 +133,12 @@ export const IntegrationSettingsSchema = z.object({
   bitbucket: z.object({ workspace: z.string(), repositories: z.array(z.string()) }),
 });
 
+export const LlmStatusSchema = z.object({
+  available: z.boolean(),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+});
+
 /** A person's decision about a finding. Distinct from the engine's own `verification_status`. */
 export const ReviewStatusSchema = z.enum(['verified', 'dismissed', 'requires_review']);
 
@@ -253,6 +259,7 @@ export type DependencyNode = z.infer<typeof DependencyNodeSchema>;
 export type Evidence = z.infer<typeof EvidenceSchema>;
 export type GraphRelationship = z.infer<typeof GraphRelationshipSchema>;
 export type RelationType = z.infer<typeof RelationTypeSchema>;
+export type LlmStatus = z.infer<typeof LlmStatusSchema>;
 export type ConnectionStatus = z.infer<typeof ConnectionStatusSchema>;
 export type IntegrationSettings = z.infer<typeof IntegrationSettingsSchema>;
 export type ReviewStatus = z.infer<typeof ReviewStatusSchema>;

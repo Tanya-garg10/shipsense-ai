@@ -28,6 +28,8 @@ permissions:
       backend:
         - https://api.bitbucket.org
         - https://bitbucket.org
+        # Optional AI explanations (LLM_API_KEY). Change this if you point LLM_BASE_URL at another provider.
+        - https://api.groq.com
 
 # Bitbucket Cloud via OAuth 2.0: each user connects their own account.
 # - clientId below is the Key of YOUR Bitbucket OAuth consumer (not a secret). Replace the placeholder.

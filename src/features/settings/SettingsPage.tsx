@@ -161,8 +161,9 @@ export function SettingsPage() {
             {ws.llm.available ? (
               <p><Badge tone="green">Configured</Badge> <span className="ml-2 text-ink-muted">{ws.llm.provider} ({ws.llm.model}). The key lives only in the backend environment.</span></p>
             ) : (
-              <p><Badge tone="slate">Not configured</Badge> <span className="ml-2 text-ink-muted">Explanations use rules over the supplied evidence. AI is optional and never required for a finding.</span></p>
+              <p><Badge tone="slate">Not configured</Badge> <span className="ml-2 text-ink-muted">Explanations use rules over the supplied evidence. AI is optional and never required for a finding. {live ? 'To enable it, set the LLM_API_KEY Forge variable (see README).' : 'To enable it locally, set GROQ_API_KEY in backend/.env.'}</span></p>
             )}
+            {ws.llm.available && live && <p className="text-xs text-ink-faint">When you generate an AI explanation, the finding&apos;s decision text, Jira issue text, pull request text and cited code lines are sent to {ws.llm.provider}. Nothing is sent otherwise.</p>}
           </div>
         </Card>
 
