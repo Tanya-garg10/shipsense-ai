@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
-import { Bell, FileSearch, GitBranch, LayoutDashboard, Menu, Network, Radar, Replace, ScrollText, X } from 'lucide-react';
+import { Bell, FileSearch, GitBranch, LayoutDashboard, Menu, Network, Radar, Replace, ScrollText, Settings, X } from 'lucide-react';
 import { useWorkspace } from './workspace';
 import { Badge, SearchInput, Select, SimBadge } from '../components/ui';
 import { classificationLabel } from '../utils/format';
@@ -13,6 +13,7 @@ const nav = [
   { to: '/drift', label: 'Drift findings', icon: Radar },
   { to: '/impact', label: 'Impact replay', icon: Replace },
   { to: '/evidence', label: 'Evidence', icon: FileSearch },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 function GlobalSearch() {

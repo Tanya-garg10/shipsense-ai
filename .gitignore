@@ -5,3 +5,5 @@ dist
 backend/.venv
 __pycache__
 .pytest_cache
+static/ui
+.forge

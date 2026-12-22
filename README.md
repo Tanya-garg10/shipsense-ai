@@ -2,11 +2,74 @@
 
 **When decisions change, know what breaks.**
 
-Evidence-first decision intelligence for teams on Atlassian. This repository is the **intelligence and frontend layer**: dashboard, Decision Lineage Graph, Decision Drift Detection, evidence-grounded explanations, Decision Impact Replay and evidence inspection. The Forge app, Jira/Confluence/Bitbucket retrieval and deployment belong to the integration layer (see `docs/INTEGRATION_CONTRACT.md`).
+Evidence-first decision intelligence for teams on Atlassian. It is an **Atlassian Forge app** (a Jira global page built with Custom UI) made of two layers:
 
-> All bundled data is **simulated** (fictional project "Phoenix Payments"). The UI labels it as such everywhere. It is never presented as live Atlassian data.
+- **Forge backend** (`src/forge`, `manifest.yml`): reads Jira, Confluence and Bitbucket as the signed-in user and returns data that matches the contract in `docs/INTEGRATION_CONTRACT.md`.
+- **Intelligence and frontend layer** (`src/intelligence`, `src/features`): dashboard, Decision Lineage Graph, Decision Drift Detection, evidence-grounded explanations, Decision Impact Replay, evidence inspection, human review of findings and settings.
 
-## Run it (Windows PowerShell)
+> **Simulated vs live data.** Running locally (`npm run dev`) uses bundled **simulated** data (fictional project "Phoenix Payments"), labelled as such everywhere. Inside Jira (the `build:forge` build) all data comes from your Atlassian site. The two are never mixed or presented as each other.
+
+## Status: what has and has not been verified
+
+| Area | State |
+|---|---|
+| Frontend, engines, Jira/Confluence/Bitbucket/lineage/review/settings services | Implemented. Covered by automated tests that use **fake Atlassian responses** (`npm test`). |
+| Typecheck and both builds (`build`, `build:forge`) | Pass. |
+| `forge lint`, `forge deploy`, running inside a real Jira site, real Confluence/Bitbucket calls, the Bitbucket sign-in flow | **Not yet run.** No Forge login or Atlassian site was available while building. Do the checklist in "Deploy" and expect to fix small API details (endpoint scopes, OAuth consent in Custom UI) on first contact. |
+| AI explanations inside Jira | **Not available yet.** The optional AI backend is a separate FastAPI service; the Forge build falls back to rule-based explanations. |
+
+## Deploy to Atlassian (Forge)
+
+Prerequisites: Node.js 20+ and an Atlassian Cloud site where you can install apps (Jira, Confluence and, for pull requests, a Bitbucket workspace).
+
+```powershell
+npm install
+npm install -g @forge/cli
+forge login                       # uses an Atlassian API token
+
+# 1. App id. This repo ships WITHOUT one. If you already have a Forge app, paste its id as
+#    app.id in manifest.yml. Otherwise create one (this writes app.id into manifest.yml):
+forge register
+
+# 2. (Optional, for pull requests) Bitbucket OAuth: see docs/BITBUCKET_SETUP.md.
+#    Put your consumer Key in manifest.yml (providers.auth[bitbucket].clientId), then:
+forge providers configure bitbucket     # stores the consumer Secret; never in the repo
+
+# 3. Build the UI for Forge, check, deploy, install
+npm run build:forge
+forge lint
+forge deploy
+forge install                     # choose Jira (and add Confluence if prompted) and your site
+```
+
+After a later manifest scope change, run `forge install --upgrade`. Open **Apps > ShipSense AI** in Jira, then **Settings** to check each connection.
+
+### Permissions requested
+
+| Scope / access | Why |
+|---|---|
+| `read:jira-work` | Read projects, issues, labels and issue links; check whether you are a Jira administrator. |
+| `read:confluence-content.all` | Read decision pages and their version history. |
+| `storage:app` | Store finding reviews and the Bitbucket workspace/repositories setting. No secrets. |
+| External fetch: `api.bitbucket.org`, `bitbucket.org` | Pull requests and diffs, using each user's own Bitbucket OAuth consent. |
+
+All Atlassian reads run as the signed-in user, so people only see what they can already see. The app never writes to Jira, Confluence or Bitbucket and never changes or closes issues. Nothing secret is in the repo, the manifest or the browser.
+
+### Preparing your site's data
+
+ShipSense AI only trusts explicit structure. Follow `docs/CONFLUENCE_DECISIONS.md` (decision page format, `approved-v<N>` label, `decision-D-101` Jira label) and `docs/BITBUCKET_SETUP.md`. Anything it cannot read or link is listed under **Settings > Data diagnostics** and treated as unavailable, never guessed.
+
+### Demo scenario on a real site
+
+1. Confluence page labelled `engineering-decision` and `approved-v1`, titled `D-101: Payment services use Auth V2`, with the line `R1: Payment services must use Auth V2 | require: AuthV2 | forbid: AuthV1`.
+2. Jira issue `AUTH-101` "Migrate payment authentication to Auth V2" with the label `decision-D-101`.
+3. A Bitbucket pull request whose title mentions `AUTH-101` and whose diff adds a line containing `AuthV1`. Merge it.
+4. Open ShipSense AI: **Drift findings** shows a confirmed mismatch with the decision, issue and diff line cited. Mark it verified, dismissed or needs review.
+5. Edit the Confluence page (for example change R1 to Auth V3). The new version is pending because it is newer than `approved-v1`; **Impact replay** lists the linked issues and PRs that need review, with the reason for each.
+
+The same flow is covered by an automated test (`tests/forge-bitbucket.test.ts`, "DEMO SCENARIO") using fake responses.
+
+## Run it locally on simulated data (Windows PowerShell)
 
 Requires Node.js 20+ and, optionally, Python 3.11+.
 
@@ -43,6 +106,9 @@ Without a key, explanations are generated by deterministic rules. With a key, th
 | Impact replay (version diff, direct links, downstream traversal, PR evidence) | `src/intelligence/impact-engine` |
 | Evidence inspector (source context, diff view, "used by") | `src/features/evidence` |
 | Integration contract (interface, mock provider, Forge provider, Zod validation) | `src/services/dataProvider.ts` |
+| Human review of findings (verified / dismissed / needs review, stale detection) | `src/forge/reviewService.js`, `src/features/drift` |
+| Settings (connection status, permissions, Bitbucket config, AI status, diagnostics) | `src/forge/connectionService.js`, `src/features/settings` |
+| Jira / Confluence / Bitbucket retrieval and lineage building | `src/forge/jira.js`, `confluence.js`, `bitbucket.js`, `lineageService.js`, `decisionService.js` |
 
 ## How the engines decide
 
@@ -60,18 +126,25 @@ See `docs/DEMO_SCRIPT.md`. Short version: Dashboard -> Drift (PR-2203 potential 
 ## Structure
 
 ```
+manifest.yml       Forge manifest (modules, scopes, Bitbucket OAuth provider)
+src/forge          Forge backend: resolvers (index.js) and Jira/Confluence/Bitbucket/lineage/review/settings services
 src/app            shell, routing, workspace state (React context)
-src/features       dashboard, decisions, lineage, drift, impact-replay, evidence
+src/features       dashboard, decisions, lineage, drift, impact-replay, evidence, settings
 src/intelligence   drift-engine, impact-engine, explanation-engine, graph model, integrity checks
 src/services       data provider contract, LLM client
 src/data/mock      Phoenix Payments fixtures (simulated)
 src/types          Zod schemas and inferred types
 backend/           FastAPI explanation service
 tests/             engine, contract and UI tests
-docs/              integration contract, demo script
+docs/              integration contract, Confluence/Jira conventions, Bitbucket setup, demo script
 ```
+
+Drift and impact analysis run in the frontend on the data the backend supplies (one implementation, one set of tests), not in the Forge backend.
 
 ## Known limits
 
 - Drift uses identifier patterns, not semantic code understanding. Decisions need `required_patterns` / `forbidden_patterns` per requirement; deriving them from Confluence prose is a job for the extraction step (or an LLM suggestion reviewed by a human).
-- Live Atlassian data needs the partner's Forge resolvers. Until then everything runs on simulated fixtures.
+- Pull request linking is by Jira issue key in the PR title, description or branch name, so a PR that merely mentions a key is linked to it.
+- Decisions are site-wide (pages labelled `engineering-decision`); the Jira project picker does not filter them. At most 50 decision pages, 10 versions each, 25 pull requests per repository (5 repositories).
+- Every screen reloads data from Atlassian on load; there is no caching yet, so large sites will be slow.
+- No Rovo agent integration (planned as a later enhancement).

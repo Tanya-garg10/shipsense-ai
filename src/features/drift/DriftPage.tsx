@@ -5,7 +5,8 @@ import { useWorkspace } from '../../app/workspace';
 import { Badge, Card, CardHeader, ClassBadge, Confidence, EmptyState, EvidenceCard, PageHeader, SearchInput, Select, VerificationBadge } from '../../components/ui';
 import { buildExplanationPayload, buildFallbackExplanation, explainFinding, type ExplanationResult } from '../../intelligence/explanation-engine';
 import { requestLlmExplanation } from '../../services/llmService';
-import type { DriftClassification, DriftFinding } from '../../types/schemas';
+import type { DriftClassification, DriftFinding, ReviewStatus } from '../../types/schemas';
+import { reviewLabel, reviewStateFor } from '../../utils/review';
 
 const order: Record<DriftClassification, number> = { confirmed_mismatch: 0, potential_drift: 1, needs_human_verification: 2, no_detected_drift: 3 };
 
@@ -47,6 +48,7 @@ export function DriftPage() {
                   <li key={f.finding_id}>
                     <button onClick={() => setParams({ finding: f.finding_id })} aria-current={selected?.finding_id === f.finding_id} className={`block w-full px-4 py-3 text-left hover:bg-white/[0.03] ${selected?.finding_id === f.finding_id ? 'bg-accent/10' : ''}`}>
                       <div className="flex items-center gap-2"><ClassBadge c={f.classification} /><span className="font-mono text-xs">{f.affected_item_id}{f.pr_id ? ` / ${f.pr_id}` : ''}</span><span className="ml-auto text-xs tabular-nums text-ink-muted">{Math.round(f.confidence * 100)}%</span></div>
+                      <ReviewBadge finding={f} />
                       <p className="mt-1 line-clamp-2 text-xs text-ink-muted">{f.explanation}</p>
                       <p className="mt-1 text-[11px] text-ink-faint">{f.decision_version_id}</p>
                     </button>
@@ -110,6 +112,7 @@ export function FindingDetail({ finding }: { finding: DriftFinding }) {
           <h3 className="mb-2 text-xs font-semibold text-ink-muted">Evidence ({evidence.length})</h3>
           {evidence.length === 0 ? <p className="text-xs text-ink-muted">No evidence is attached to this finding.</p> : <div className="space-y-2">{evidence.map((e) => <EvidenceCard key={e!.evidence_id} evidence={e!} onOpen={(id) => nav(`/evidence?evidence=${encodeURIComponent(id)}`)} />)}</div>}
         </div>
+        <ReviewPanel finding={finding} />
         <div className="flex flex-wrap gap-2 text-xs">
           <Link className="rounded-md border border-line px-3 py-1.5 hover:bg-white/5" to={`/lineage?select=${finding.affected_item_id}`}>Show in lineage graph</Link>
           <Link className="rounded-md border border-line px-3 py-1.5 hover:bg-white/5" to={`/decisions?select=${finding.decision_id}`}>Open decision</Link>
@@ -120,3 +123,81 @@ export function FindingDetail({ finding }: { finding: DriftFinding }) {
 }
 
 const ErrorStateInline = ({ message }: { message: string }) => <Card className="p-4 text-xs" ><div role="alert">{message}</div></Card>;
+
+const reviewTone = { verified: 'green', dismissed: 'slate', requires_review: 'amber' } as const;
+
+function ReviewBadge({ finding }: { finding: DriftFinding }) {
+  const ws = useWorkspace();
+  const state = reviewStateFor(finding, ws.reviews);
+  if (!state) return null;
+  return (
+    <div className="mt-1 flex items-center gap-1.5">
+      <Badge tone={reviewTone[state.review.status]}>{reviewLabel(state.review.status)}</Badge>
+      {state.stale && <Badge tone="amber" title="The evidence changed after this review was made.">Changed since review</Badge>}
+    </div>
+  );
+}
+
+const reviewActions: { status: ReviewStatus; label: string; hint: string }[] = [
+  { status: 'verified', label: 'Mark verified', hint: 'A person confirmed this finding is real.' },
+  { status: 'requires_review', label: 'Needs review', hint: 'Keep this open for someone to look at.' },
+  { status: 'dismissed', label: 'Dismiss', hint: 'A person decided this is not a problem.' },
+];
+
+function ReviewPanel({ finding }: { finding: DriftFinding }) {
+  const ws = useWorkspace();
+  const state = reviewStateFor(finding, ws.reviews);
+  const [note, setNote] = useState(state?.review.note ?? '');
+  const [busy, setBusy] = useState<ReviewStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async (status: ReviewStatus) => {
+    setBusy(status);
+    setError(null);
+    try {
+      await ws.saveReview(finding, status, note);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save the review.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div>
+      <h3 className="mb-2 text-xs font-semibold text-ink-muted">Human review</h3>
+      {ws.reviewStorage === 'none' ? (
+        <p className="text-xs text-ink-muted">This data source cannot store reviews.</p>
+      ) : (
+        <div className="space-y-3 rounded-md border border-line bg-base p-3">
+          {state ? (
+            <div className="text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={reviewTone[state.review.status]}>{reviewLabel(state.review.status)}</Badge>
+                <span className="text-ink-muted">by {state.review.reviewed_by} on {new Date(state.review.reviewed_at).toLocaleString()}</span>
+              </div>
+              {state.stale && <p role="status" className="mt-2 rounded border border-warn/30 bg-warn/10 p-2">The evidence for this finding changed after it was reviewed. Review it again before relying on this status.</p>}
+              {state.review.note && <p className="mt-2 text-ink-muted">Note: {state.review.note}</p>}
+            </div>
+          ) : (
+            <p className="text-xs text-ink-muted">Not reviewed yet. The engine&apos;s own status above reflects rules only, not a person&apos;s judgement.</p>
+          )}
+          <label className="block text-xs text-ink-muted">
+            Note (optional)
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} rows={2} className="mt-1 block w-full rounded-md border border-line bg-surface p-2 text-[13px] text-ink" />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {reviewActions.map((a) => (
+              <button key={a.status} onClick={() => save(a.status)} disabled={busy !== null} aria-pressed={state?.review.status === a.status} title={a.hint} className="rounded-md border border-line px-3 py-1.5 text-xs hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40 aria-pressed:border-accent aria-pressed:bg-accent/15">
+                {busy === a.status ? 'Saving' : a.label}
+              </button>
+            ))}
+          </div>
+          {ws.reviewStorage === 'session' && <p className="text-[11px] text-ink-faint">Simulated data: reviews are kept in this browser session only and are not saved.</p>}
+          {(error || ws.reviewError) && <p role="alert" className="text-xs text-[#ff9b9b]">{error ?? ws.reviewError}</p>}
+        </div>
+      )}
+    </div>
+  );
+
+}

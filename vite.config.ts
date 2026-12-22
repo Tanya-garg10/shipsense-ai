@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [react()],
   // Relative base so the build also works when served from a Forge Custom UI resource folder.
   base: './',
+  // Forge Custom UI resource folder (see manifest.yml).
+  build: { outDir: 'static/ui', emptyOutDir: true },
   server: {
     port: 5173,
     // AI explanations go through the FastAPI backend so API keys never reach the browser.

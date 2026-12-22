@@ -7,7 +7,10 @@ import { z } from 'zod';
 import {
   DependencyNodeSchema,
   EngineeringDecisionSchema,
+  ConnectionStatusSchema,
   EvidenceSchema,
+  FindingReviewSchema,
+  IntegrationSettingsSchema,
   GraphRelationshipSchema,
   JiraIssueSchema,
   ProjectContextSchema,
@@ -15,7 +18,11 @@ import {
   PullRequestSchema,
   type DependencyNode,
   type EngineeringDecision,
+  type ConnectionStatus,
   type Evidence,
+  type FindingReview,
+  type IntegrationSettings,
+  type ReviewStatus,
   type GraphRelationship,
   type JiraIssue,
   type ProjectContext,
@@ -36,6 +43,26 @@ export interface AtlassianDataProvider {
   loadDependencies(projectId: string): Promise<DependencyNode[]>;
   loadEvidence(projectId: string): Promise<Evidence[]>;
   loadGraphRelationships(projectId: string): Promise<GraphRelationship[]>;
+  /** Human reviews of findings. Optional: a provider without it simply cannot persist reviews. */
+  loadReviews?(projectId: string): Promise<FindingReview[]>;
+  saveReview?(projectId: string, input: ReviewInput): Promise<FindingReview>;
+  /** Where reviews are kept, shown to the user so a session-only store is never mistaken for a saved one. */
+  readonly reviewStorage?: 'session' | 'forge';
+  /** Live-integration only. Absent for simulated data, which has no Atlassian connection to report on. */
+  loadConnectionStatus?(): Promise<ConnectionStatus>;
+  loadSettings?(): Promise<IntegrationSettings>;
+  saveSettings?(settings: IntegrationSettings): Promise<IntegrationSettings>;
+  /** Starts the Bitbucket OAuth consent flow for the signed-in user. */
+  connectBitbucket?(): Promise<void>;
+  /** Human-readable notes about data that was skipped or could not be read (diagnostics). */
+  loadWarnings?(projectId: string): Promise<string[]>;
+}
+
+export interface ReviewInput {
+  findingId: string;
+  status: ReviewStatus;
+  note: string;
+  fingerprint: string;
 }
 
 /** Loads and validates a complete project snapshot through the provider contract. */
@@ -61,6 +88,7 @@ const snapshots: Record<string, () => ProjectSnapshot> = { phoenix: phoenixSnaps
 
 /** Simulated provider backed by bundled fixtures. All data is fictional. */
 export function createMockProvider(latencyMs = 0): AtlassianDataProvider {
+  const reviews = new Map<string, FindingReview>(); // session only: nothing is persisted for simulated data
   const get = async (id: string) => {
     if (latencyMs) await new Promise((r) => setTimeout(r, latencyMs));
     const make = snapshots[id];
@@ -78,6 +106,13 @@ export function createMockProvider(latencyMs = 0): AtlassianDataProvider {
     loadDependencies: async (id) => (await get(id)).dependencies,
     loadEvidence: async (id) => (await get(id)).evidence,
     loadGraphRelationships: async (id) => (await get(id)).relationships,
+    reviewStorage: 'session',
+    loadReviews: async () => [...reviews.values()],
+    saveReview: async (_id, input) => {
+      const review: FindingReview = { finding_id: input.findingId, status: input.status, note: input.note, fingerprint: input.fingerprint, reviewed_by: 'demo-user', reviewed_at: new Date().toISOString() };
+      reviews.set(review.finding_id, review);
+      return review;
+    },
   };
 }
 
@@ -110,6 +145,14 @@ export function createForgeProvider(invoke: ForgeInvoke): AtlassianDataProvider 
     loadDependencies: (projectId) => call('shipsense.getDependencies', z.array(DependencyNodeSchema), { projectId }),
     loadEvidence: (projectId) => call('shipsense.getEvidence', z.array(EvidenceSchema), { projectId }),
     loadGraphRelationships: (projectId) => call('shipsense.getRelationships', z.array(GraphRelationshipSchema), { projectId }),
+    loadConnectionStatus: () => call('shipsense.getConnectionStatus', ConnectionStatusSchema),
+    loadSettings: () => call('shipsense.getSettings', IntegrationSettingsSchema),
+    saveSettings: (settings) => call('shipsense.saveSettings', IntegrationSettingsSchema, { ...settings }),
+    connectBitbucket: async () => void (await invoke('shipsense.connectBitbucket')),
+    loadWarnings: (projectId) => call('shipsense.getProjectWarnings', z.array(z.string()), { projectId }),
+    reviewStorage: 'forge',
+    loadReviews: (projectId) => call('shipsense.getReviews', z.array(FindingReviewSchema), { projectId }),
+    saveReview: (projectId, input) => call('shipsense.saveReview', FindingReviewSchema, { projectId, ...input }),
   };
 }
 

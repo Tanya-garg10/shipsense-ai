@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { DriftFinding, EngineeringDecision, Evidence, ImpactReport, ProjectContext, ProjectSnapshot } from '../types/schemas';
+import type { DriftFinding, EngineeringDecision, Evidence, FindingReview, ImpactReport, ProjectContext, ProjectSnapshot, ReviewStatus } from '../types/schemas';
+import { findingFingerprint } from '../utils/review';
 import { getProvider, loadSnapshot, type AtlassianDataProvider } from '../services/dataProvider';
 import { fetchLlmStatus, type LlmStatus } from '../services/llmService';
 import { runDriftDetection, type DriftAnalysis } from '../intelligence/drift-engine';
@@ -25,6 +26,8 @@ export interface Workspace {
   status: 'loading' | 'error' | 'ready';
   error: string | null;
   providerId: string;
+  /** The active data provider, for screens (Settings) that talk to integration-specific methods. */
+  provider: AtlassianDataProvider;
   projects: ProjectContext[];
   projectId: string;
   setProjectId: (id: string) => void;
@@ -41,6 +44,12 @@ export interface Workspace {
   activity: ActivityEntry[];
   logActivity: (message: string) => void;
   rerunAnalysis: () => void;
+  /** Human reviews keyed by finding id. */
+  reviews: Map<string, FindingReview>;
+  reviewStorage: 'session' | 'forge' | 'none';
+  /** Set when reviews could not be loaded or saved; the rest of the app keeps working. */
+  reviewError: string | null;
+  saveReview: (finding: DriftFinding, status: ReviewStatus, note: string) => Promise<void>;
   llm: LlmStatus;
   reload: () => void;
 }
@@ -65,6 +74,8 @@ export function WorkspaceProvider({ provider, initialProjectId, children }: { pr
   const [loadedAt, setLoadedAt] = useState(() => new Date().toISOString());
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [llm, setLlm] = useState<LlmStatus>({ available: false, provider: null, model: null });
+  const [reviews, setReviews] = useState<Map<string, FindingReview>>(new Map());
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [runKey, setRunKey] = useState(0);
   const seq = useRef(0);
@@ -88,6 +99,11 @@ export function WorkspaceProvider({ provider, initialProjectId, children }: { pr
         setSnapshot(snap);
         setLoadedAt(new Date().toISOString());
         setStatus('ready');
+        // Reviews are loaded separately: a failure here must not hide the findings themselves.
+        setReviewError(null);
+        if (prov.loadReviews) {
+          prov.loadReviews(id).then((list) => !cancelled && setReviews(new Map(list.map((r) => [r.finding_id, r]))), (e) => !cancelled && setReviewError(e instanceof Error ? e.message : 'Could not load reviews.'));
+        } else setReviews(new Map());
         logActivity(`Loaded ${snap.project.name} (${snap.project.data_source === 'simulated' ? 'simulated data' : 'live data'}): ${snap.decisions.length} decision versions, ${snap.issues.length} issues, ${snap.pull_requests.length} pull requests`);
       } catch (e) {
         if (cancelled) return;
@@ -150,12 +166,30 @@ export function WorkspaceProvider({ provider, initialProjectId, children }: { pr
     for (const p of pendingReports) if (p.report) logActivity(`Impact replay ${p.decisionId} v${p.report.previous_version} to v${p.report.current_version}: ${p.report.summary.directly_affected + p.report.summary.potentially_affected + p.report.summary.requires_verification} items need review`);
   }, [snapshot, status, drift, pendingReports, evaluateAgainst, runKey, logActivity]);
 
+  const saveReview = useCallback(
+    async (finding: DriftFinding, reviewStatus: ReviewStatus, note: string) => {
+      if (!prov.saveReview) throw new Error('This data source cannot save reviews.');
+      try {
+        const saved = await prov.saveReview(projectId, { findingId: finding.finding_id, status: reviewStatus, note, fingerprint: findingFingerprint(finding) });
+        setReviews((m) => new Map(m).set(saved.finding_id, saved));
+        setReviewError(null);
+        logActivity(`Review of ${finding.affected_item_id}${finding.pr_id ? ` / ${finding.pr_id}` : ''}: marked ${reviewStatus.replace('_', ' ')}`);
+      } catch (e) {
+        const message = e instanceof Error ? e.message : 'Could not save the review.';
+        setReviewError(message);
+        throw e;
+      }
+    },
+    [prov, projectId, logActivity],
+  );
+
   const integrityProblems = useMemo(() => (snapshot ? validateSnapshotIntegrity(snapshot) : []), [snapshot]);
 
   const value: Workspace = {
     status,
     error,
     providerId: prov.id,
+    provider: prov,
     projects,
     projectId,
     setProjectId,
@@ -172,6 +206,10 @@ export function WorkspaceProvider({ provider, initialProjectId, children }: { pr
     activity,
     logActivity,
     rerunAnalysis: () => setRunKey((k) => k + 1),
+    reviews,
+    reviewStorage: prov.saveReview ? (prov.reviewStorage ?? 'session') : 'none',
+    reviewError,
+    saveReview,
     llm,
     reload: () => setReloadKey((k) => k + 1),
   };

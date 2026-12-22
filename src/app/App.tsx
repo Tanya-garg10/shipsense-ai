@@ -8,6 +8,7 @@ import { LineagePage } from '../features/lineage/LineagePage';
 import { DriftPage } from '../features/drift/DriftPage';
 import { ImpactReplayPage } from '../features/impact-replay/ImpactReplayPage';
 import { EvidencePage } from '../features/evidence/EvidencePage';
+import { SettingsPage } from '../features/settings/SettingsPage';
 
 function Gate({ children }: { children: JSX.Element }) {
   const ws = useWorkspace();
@@ -27,6 +28,7 @@ export function App() {
         <Route path="/drift" element={<Gate><DriftPage /></Gate>} />
         <Route path="/impact" element={<Gate><ImpactReplayPage /></Gate>} />
         <Route path="/evidence" element={<Gate><EvidencePage /></Gate>} />
+        <Route path="/settings" element={<Gate><SettingsPage /></Gate>} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>
     </Routes>

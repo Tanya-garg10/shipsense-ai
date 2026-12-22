@@ -112,6 +112,40 @@ export const GraphRelationshipSchema = z.object({
   evidence_ids: z.array(z.string()).optional(),
 });
 
+export const ConnectionCheckSchema = z.object({ ok: z.boolean(), message: z.string() });
+
+/** Result of one real request to each integration, made as the signed-in user. */
+export const ConnectionStatusSchema = z.object({
+  jira: ConnectionCheckSchema,
+  confluence: ConnectionCheckSchema,
+  bitbucket: z.object({
+    connected: z.boolean(),
+    configured: z.boolean(),
+    accountName: z.string().nullable(),
+    workspace: z.string(),
+    repositories: z.array(z.string()),
+    message: z.string(),
+  }),
+  isAdmin: z.boolean(),
+});
+
+export const IntegrationSettingsSchema = z.object({
+  bitbucket: z.object({ workspace: z.string(), repositories: z.array(z.string()) }),
+});
+
+/** A person's decision about a finding. Distinct from the engine's own `verification_status`. */
+export const ReviewStatusSchema = z.enum(['verified', 'dismissed', 'requires_review']);
+
+export const FindingReviewSchema = z.object({
+  finding_id: z.string(),
+  status: ReviewStatusSchema,
+  note: z.string(),
+  /** Hash of the evidence the reviewer saw. A different value now means the review is stale. */
+  fingerprint: z.string(),
+  reviewed_by: z.string(),
+  reviewed_at: z.string(),
+});
+
 export const DriftClassificationSchema = z.enum([
   'confirmed_mismatch',
   'potential_drift',
@@ -219,6 +253,10 @@ export type DependencyNode = z.infer<typeof DependencyNodeSchema>;
 export type Evidence = z.infer<typeof EvidenceSchema>;
 export type GraphRelationship = z.infer<typeof GraphRelationshipSchema>;
 export type RelationType = z.infer<typeof RelationTypeSchema>;
+export type ConnectionStatus = z.infer<typeof ConnectionStatusSchema>;
+export type IntegrationSettings = z.infer<typeof IntegrationSettingsSchema>;
+export type ReviewStatus = z.infer<typeof ReviewStatusSchema>;
+export type FindingReview = z.infer<typeof FindingReviewSchema>;
 export type DriftClassification = z.infer<typeof DriftClassificationSchema>;
 export type DriftFinding = z.infer<typeof DriftFindingSchema>;
 export type ImpactClassification = z.infer<typeof ImpactClassificationSchema>;

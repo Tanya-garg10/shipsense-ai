@@ -1,0 +1,72 @@
+# ShipSense AI Forge manifest.
+# NOTE: no `app.id` yet. This repo had no Forge app registered. Run `forge register`
+# once (it writes `app.id` below); never type an id by hand. If you already have an app,
+# paste its id here instead of registering a new one.
+modules:
+  jira:globalPage:
+    - key: shipsense-ai-page
+      title: ShipSense AI
+      resource: shipsense-ui
+      resolver:
+        function: resolver
+  function:
+    - key: resolver
+      handler: forge/index.handler
+      providers:
+        auth:
+          - bitbucket
+resources:
+  - key: shipsense-ui
+    path: static/ui
+permissions:
+  scopes:
+    - read:jira-work
+    - read:confluence-content.all
+    - storage:app
+  external:
+    fetch:
+      backend:
+        - https://api.bitbucket.org
+        - https://bitbucket.org
+
+# Bitbucket Cloud via OAuth 2.0: each user connects their own account.
+# - clientId below is the Key of YOUR Bitbucket OAuth consumer (not a secret). Replace the placeholder.
+# - The consumer Secret is never stored here: run `forge providers configure bitbucket` (docs/BITBUCKET_SETUP.md).
+providers:
+  auth:
+    - key: bitbucket
+      name: Bitbucket
+      type: oauth2
+      clientId: REPLACE_WITH_BITBUCKET_OAUTH_CONSUMER_KEY
+      scopes:
+        - repository
+        - pullrequest
+      remotes:
+        - bitbucket-api
+      bearerMethod: authorization-header
+      actions:
+        authorization:
+          remote: bitbucket-site
+          path: /site/oauth2/authorize
+        exchange:
+          remote: bitbucket-site
+          path: /site/oauth2/access_token
+          useBasicAuth: true
+        refreshToken:
+          remote: bitbucket-site
+          path: /site/oauth2/access_token
+          useBasicAuth: true
+        retrieveProfile:
+          remote: bitbucket-api
+          path: /2.0/user
+          resolvers:
+            id: account_id
+            displayName: display_name
+remotes:
+  - key: bitbucket-api
+    baseUrl: https://api.bitbucket.org
+  - key: bitbucket-site
+    baseUrl: https://bitbucket.org
+app:
+  runtime:
+    name: nodejs22.x

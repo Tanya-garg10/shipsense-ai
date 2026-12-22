@@ -49,3 +49,18 @@ Set `VITE_DATA_SOURCE=forge`. The app uses `HashRouter` and a relative Vite `bas
 ## Permissions
 
 The frontend only needs read access to the data above. Confluence page content and Bitbucket diffs are shown to the signed-in user, so resolvers should apply the user's own permissions (`asUser()`), not app-level access.
+
+## Additional resolvers (implemented in `src/forge/index.js`)
+
+| Resolver key | Payload | Returns |
+|---|---|---|
+| `shipsense.getReviews` | `{projectId}` | `FindingReview[]` (human verdicts on drift findings) |
+| `shipsense.saveReview` | `{projectId, findingId, status, note, fingerprint}` | `FindingReview`. Reviewer and time are set server-side. |
+| `shipsense.getConnectionStatus` | none | `ConnectionStatus`: one real request each to Jira, Confluence, Bitbucket, plus admin check |
+| `shipsense.getSettings` / `shipsense.saveSettings` | `{bitbucket:{workspace, repositories}}` | `IntegrationSettings`. Saving requires a Jira administrator. |
+| `shipsense.connectBitbucket` | none | Starts the Bitbucket OAuth consent for the signed-in user |
+| `shipsense.getProjectWarnings` | `{projectId}` | `string[]`: links or pages that were skipped or unreadable |
+| `shipsense.getDecisionWarnings` | none | `string[]`: decision pages that were skipped or only partly understood |
+| `shipsense.ping` | none | Connectivity check, no Atlassian data |
+
+`shipsense.getPullRequests` returns pull requests with `pr_id` of the form `PR-<repo>-<number>`. Bitbucket problems (not connected, not configured, denied) never fail the project load: pull requests are reported as unavailable with a warning.
